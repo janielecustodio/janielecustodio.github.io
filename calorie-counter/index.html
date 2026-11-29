@@ -345,6 +345,14 @@ button{font-family:inherit;-webkit-tap-highlight-color:transparent}
 }
 .plan-note-input:focus{outline:none;border-color:var(--accent)}
 .plan-note-input::placeholder{color:var(--muted2)}
+.plan-photo{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.plan-photo-img{display:block;max-width:100%;max-height:220px;border-radius:var(--r);object-fit:cover}
+.plan-photo-add-btn,.plan-photo-del-btn{
+  border:1px solid var(--line2);border-radius:var(--r);background:none;color:var(--muted2);
+  font-size:13px;padding:8px 12px;cursor:pointer;font-family:inherit;width:100%;text-align:center;
+}
+.plan-photo-del-btn{width:auto;margin-top:8px;font-size:12px;padding:5px 12px}
+.plan-photo-add-btn:hover,.plan-photo-del-btn:hover{color:var(--head);border-color:var(--muted)}
 
 /* ── SEARCH ── */
 .add-target{
@@ -705,6 +713,7 @@ button{font-family:inherit;-webkit-tap-highlight-color:transparent}
       <button class="btn-scan" id="photo-scan-btn">Foto</button>
     </div>
     <input type="file" id="photo-scan-input" accept="image/*" capture="environment" hidden>
+    <input type="file" id="meal-photo-input" accept="image/*" capture="environment" hidden>
     <div id="search-status" class="search-status" hidden></div>
     <div id="search-results"></div>
     <div class="manual-add-link">

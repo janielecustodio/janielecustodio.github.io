@@ -123,3 +123,22 @@ is always there as a free fallback.
 
 The "Foto" button next to search picks the function up automatically —
 nothing else to redeploy on the client side.
+
+## 6. Meal photos (optional, free)
+
+A photo of the actual plate attached to a meal — one per (slot, day),
+not per item. Free (no AI/API involved, just file storage), but needs its
+own table + Storage bucket. Skip this and the "📷 Adicionar foto da
+refeição" buttons simply don't appear; everything else works without it.
+
+Run this once in the Supabase SQL Editor — on a fresh project it's
+already in `schema.sql`, so this is only needed for a database that
+existed before meal photos were added:
+
+1. Paste and run `sql/migrations/016_add_meal_photos.sql`. It creates the
+   `meal_photos` table, the private `meal-photos` Storage bucket, and the
+   policies scoping both to your own account — all via plain SQL, no
+   dashboard clicking needed.
+
+That's it — "📷 Adicionar foto da refeição" appears on every meal card
+the next time Plano loads.
