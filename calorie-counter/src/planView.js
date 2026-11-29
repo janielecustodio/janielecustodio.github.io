@@ -2,6 +2,8 @@ import { getMealPlan, logMealPlanItem, unlogMealPlanItem, relogMealPlanItem, get
 import { getCycleStartDate, saveCycleStartDate } from "./cycleSettings.js";
 import { getDayEdits, setItemExcluded, setItemMultiplier, setConfirmed, resetDayEdits } from "./mealPlanDayEdits.js";
 import { getEntriesForDate, deleteEntry } from "./log.js";
+import { getMealPhotosForDate, saveMealPhoto, deleteMealPhoto } from "./mealPhotos.js";
+import { isLocalMode } from "./supabaseClient.js";
 
 const CYCLE_SLOT_TITLE = "Ciclo das sementes";
 
@@ -17,6 +19,25 @@ let planStructureCache = null;
 async function getCachedMealPlan() {
   if (!planStructureCache) planStructureCache = await getMealPlan();
   return planStructureCache;
+}
+
+// Photos are date-scoped (unlike the plan structure above), but still
+// not worth re-fetching — each one needs its own signed-URL request on
+// top of the row lookup — on every tab switch or confirm for the SAME
+// date. Cached per date string; invalidated by date change or by this
+// module's own save/delete so the view updates immediately either way.
+let photoCacheDateStr = null;
+let photoCache = new Map();
+async function getCachedMealPhotos(date) {
+  const dateStr = toDateStr(date);
+  if (photoCacheDateStr !== dateStr) {
+    photoCache = await getMealPhotosForDate(date);
+    photoCacheDateStr = dateStr;
+  }
+  return photoCache;
+}
+function invalidatePhotoCache() {
+  photoCacheDateStr = null;
 }
 
 function escapeHtml(s) {
@@ -80,6 +101,35 @@ function resetForDate(dateStr) {
     lastRenderedDateStr = dateStr;
   }
 }
+
+// A single shared file input (declared once in index.html, outside this
+// module's own re-rendered container) services every slot's "add photo"
+// button — wiring its change handler here, once at module load, rather
+// than inside renderPlan's own per-render querySelectorAll wiring, is
+// what keeps it from accumulating a duplicate listener on every render:
+// that pattern is only safe for elements INSIDE the container, since
+// replacing its innerHTML discards their old listeners along with them.
+let pendingPhotoSlotId = null;
+let pendingPhotoDate = null;
+let pendingPhotoContainer = null;
+const mealPhotoInput = document.getElementById("meal-photo-input");
+mealPhotoInput?.addEventListener("change", async () => {
+  const file = mealPhotoInput.files?.[0];
+  const slotId = pendingPhotoSlotId;
+  const date = pendingPhotoDate;
+  const container = pendingPhotoContainer;
+  mealPhotoInput.value = "";
+  pendingPhotoSlotId = null;
+  if (!file || !slotId || !container) return;
+  try {
+    await saveMealPhoto(slotId, date, file);
+    invalidatePhotoCache();
+  } catch (err) {
+    reportActionError("salvar a foto", err);
+  } finally {
+    renderPlan(container, date);
+  }
+});
 
 // Every plan-item action below used to let a thrown error vanish into an
 // unhandled promise rejection — the tap visually did nothing (no log, no
@@ -379,6 +429,26 @@ function notesSection(slot, note) {
     </div>`;
 }
 
+// One photo per (slot, day) — a visual record of the actual plate,
+// alongside the logged numbers (see mealPhotos.js). Storage isn't
+// emulated in local mode (unlike every other table, which localClient
+// does emulate), so this is simply left out there rather than offering a
+// control that can't actually do anything.
+function photoSection(slot, photoUrl) {
+  if (isLocalMode) return "";
+  if (photoUrl) {
+    return `
+      <div class="plan-photo">
+        <a href="${photoUrl}" target="_blank" rel="noopener"><img class="plan-photo-img" src="${photoUrl}" alt="Foto da refeição"></a>
+        <button type="button" class="plan-photo-del-btn" data-slot-id="${slot.id}">Remover foto</button>
+      </div>`;
+  }
+  return `
+    <div class="plan-photo">
+      <button type="button" class="plan-photo-add-btn" data-slot-id="${slot.id}">📷 Adicionar foto da refeição</button>
+    </div>`;
+}
+
 function cycleDateControl(slot, cycleStartDate, cycleInfo) {
   const phaseText = cycleInfo
     ? `Hoje: dia ${cycleInfo.dayOfCycle} do ciclo — Fase ${cycleInfo.phase}.`
@@ -405,7 +475,7 @@ function activeOptionForSlot(slot, dayEditsByOption, cycleStartDate, viewDate) {
   return slot.options.find((o) => o.id === activeId) || slot.options[0];
 }
 
-function slotCard(slot, notesBySlot, cycleStartDate, viewDate, dayEditsByOption, extraEntriesBySlotId) {
+function slotCard(slot, notesBySlot, cycleStartDate, viewDate, dayEditsByOption, extraEntriesBySlotId, photosBySlot) {
   const isCycleSlot = slot.title === CYCLE_SLOT_TITLE;
   const hasTabs = slot.options.length > 1 && slot.options.some((o) => o.option_number != null);
   const cycleInfo = isCycleSlot ? cyclePhaseForDate(viewDate, cycleStartDate) : null;
@@ -438,7 +508,8 @@ function slotCard(slot, notesBySlot, cycleStartDate, viewDate, dayEditsByOption,
       ${isCycleSlot ? cycleDateControl(slot, cycleStartDate, cycleInfo) : ""}
       ${tabs}
       <div class="plan-option-body">${activeOption ? optionBody(activeOption, extraEntries) : ""}</div>
-      ${notesSection(slot, notesBySlot.get(slot.id))}`;
+      ${notesSection(slot, notesBySlot.get(slot.id))}
+      ${photoSection(slot, photosBySlot.get(slot.id))}`;
 
   return `
     <div class="plan-slot ${collapsed ? "is-collapsed" : ""}">
@@ -480,13 +551,27 @@ export async function renderPlan(container, date) {
   // indistinguishable from "still loading." Same reasoning as the
   // render-step try/catch below: a visible error is strictly better than
   // an indefinite spinner.
-  let slots, entries, notesBySlot, cycleStartDate, dayEditsByOption;
+  let slots, entries, notesBySlot, cycleStartDate, dayEditsByOption, photosBySlot;
   try {
-    [slots, entries, notesBySlot, cycleStartDate] = await Promise.all([
+    // Isolated with its own catch, separate from the rest of this
+    // Promise.all — meal_photos is the newest table here, so an account
+    // that hasn't run its migration yet would otherwise take the WHOLE
+    // Plano view down over a feature it isn't even trying to use, the
+    // exact failure mode the outer try/catch exists to surface instead
+    // of hide. Degrading to "no photos yet" keeps everything else working
+    // regardless of whether that migration has been run.
+    const photosPromise = isLocalMode
+      ? Promise.resolve(new Map())
+      : getCachedMealPhotos(date).catch((err) => {
+          console.warn("Plano: meal_photos indisponível (migração pendente?)", err);
+          return new Map();
+        });
+    [slots, entries, notesBySlot, cycleStartDate, photosBySlot] = await Promise.all([
       getCachedMealPlan(),
       getEntriesForDate(date),
       getNotesForDate(date),
       getCycleStartDate(),
+      photosPromise,
     ]);
 
     if (slots.length === 0) {
@@ -548,7 +633,7 @@ export async function renderPlan(container, date) {
   // visible error, however ugly, is strictly better than silence.
   try {
     container.innerHTML = slots
-      .map((slot) => slotCard(slot, notesBySlot, cycleStartDate, date, dayEditsByOption, extraEntriesBySlotId))
+      .map((slot) => slotCard(slot, notesBySlot, cycleStartDate, date, dayEditsByOption, extraEntriesBySlotId, photosBySlot))
       .join("");
   } catch (err) {
     console.error("Plano: render falhou", err);
@@ -699,6 +784,27 @@ export async function renderPlan(container, date) {
       activeOptionBySlot.delete(input.dataset.slotId);
       await saveCycleStartDate(input.value || null);
       renderPlan(container, date);
+    });
+  });
+
+  container.querySelectorAll(".plan-photo-add-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      pendingPhotoSlotId = btn.dataset.slotId;
+      pendingPhotoDate = date;
+      pendingPhotoContainer = container;
+      mealPhotoInput?.click();
+    });
+  });
+  container.querySelectorAll(".plan-photo-del-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await deleteMealPhoto(btn.dataset.slotId, date);
+        invalidatePhotoCache();
+      } catch (err) {
+        reportActionError("remover a foto", err);
+      } finally {
+        renderPlan(container, date);
+      }
     });
   });
 

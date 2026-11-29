@@ -172,6 +172,23 @@ create table if not exists public.meal_plan_day_edits (
   unique (user_id, option_id, date)
 );
 
+-- A visual record alongside the logged numbers — one photo per (slot,
+-- day), not per individual item: a photo of the whole plate, not a shot
+-- of each ingredient. Private per-user data, same pattern as
+-- meal_plan_notes. The actual image bytes live in Storage (bucket
+-- "meal-photos", created below), not in this table — this just points at
+-- the object path so "does a photo exist for this meal today" is a plain
+-- row lookup, not a Storage list call.
+create table if not exists public.meal_photos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  slot_id uuid not null references public.meal_plan_slots (id) on delete cascade,
+  date date not null,
+  photo_path text not null,
+  created_at timestamptz not null default now(),
+  unique (user_id, slot_id, date)
+);
+
 -- Tracks the start date of the user's current menstrual cycle, to
 -- auto-select the right "ciclo das sementes" seed pairing for today
 -- (day 1-14 from this date: semente de abóbora + linhaça; day 15-28:
@@ -195,6 +212,7 @@ alter table public.meal_plan_options enable row level security;
 alter table public.meal_plan_items enable row level security;
 alter table public.meal_plan_notes enable row level security;
 alter table public.meal_plan_day_edits enable row level security;
+alter table public.meal_photos enable row level security;
 
 -- `foods` is a shared lookup cache, not per-user data: any authenticated
 -- user of this app can read it and add/refresh entries via search.
@@ -297,6 +315,65 @@ create policy meal_plan_notes_update_own
   on public.meal_plan_notes for update
   to authenticated
   using (user_id = auth.uid());
+
+-- `meal_photos` is private per-user data, same pattern as weight_logs —
+-- also needs a delete policy (removing a photo), unlike notes.
+drop policy if exists meal_photos_select_own on public.meal_photos;
+create policy meal_photos_select_own
+  on public.meal_photos for select
+  to authenticated
+  using (user_id = auth.uid());
+
+drop policy if exists meal_photos_insert_own on public.meal_photos;
+create policy meal_photos_insert_own
+  on public.meal_photos for insert
+  to authenticated
+  with check (user_id = auth.uid());
+
+drop policy if exists meal_photos_update_own on public.meal_photos;
+create policy meal_photos_update_own
+  on public.meal_photos for update
+  to authenticated
+  using (user_id = auth.uid());
+
+drop policy if exists meal_photos_delete_own on public.meal_photos;
+create policy meal_photos_delete_own
+  on public.meal_photos for delete
+  to authenticated
+  using (user_id = auth.uid());
+
+-- The Storage bucket the photo bytes actually live in (meal_photos above
+-- only stores a pointer to an object path) — private, with policies
+-- scoped by the object path's first folder segment, which every upload
+-- below always sets to the uploader's own user id
+-- (`${user.id}/${slot_id}/${date}.jpg`, see src/mealPhotos.js).
+insert into storage.buckets (id, name, public)
+values ('meal-photos', 'meal-photos', false)
+on conflict (id) do nothing;
+
+drop policy if exists meal_photos_storage_select_own on storage.objects;
+create policy meal_photos_storage_select_own
+  on storage.objects for select
+  to authenticated
+  using (bucket_id = 'meal-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists meal_photos_storage_insert_own on storage.objects;
+create policy meal_photos_storage_insert_own
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'meal-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists meal_photos_storage_update_own on storage.objects;
+create policy meal_photos_storage_update_own
+  on storage.objects for update
+  to authenticated
+  using (bucket_id = 'meal-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists meal_photos_storage_delete_own on storage.objects;
+create policy meal_photos_storage_delete_own
+  on storage.objects for delete
+  to authenticated
+  using (bucket_id = 'meal-photos' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- `meal_plan_day_edits` is private per-user data, same pattern as
 -- meal_plan_notes.
