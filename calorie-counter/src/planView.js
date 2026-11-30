@@ -434,19 +434,29 @@ function notesSection(slot, note) {
 // emulated in local mode (unlike every other table, which localClient
 // does emulate), so this is simply left out there rather than offering a
 // control that can't actually do anything.
+// The add/replace trigger lives in the header now (see photoHeaderButton)
+// — this just displays an already-attached photo (with a way to remove
+// it); nothing renders here at all until one exists, so a meal with no
+// photo doesn't get an empty section taking up space.
 function photoSection(slot, photoUrl) {
-  if (isLocalMode) return "";
-  if (photoUrl) {
-    return `
-      <div class="plan-photo">
-        <a href="${photoUrl}" target="_blank" rel="noopener"><img class="plan-photo-img" src="${photoUrl}" alt="Foto da refeição"></a>
-        <button type="button" class="plan-photo-del-btn" data-slot-id="${slot.id}">Remover foto</button>
-      </div>`;
-  }
+  if (isLocalMode || !photoUrl) return "";
   return `
     <div class="plan-photo">
-      <button type="button" class="plan-photo-add-btn" data-slot-id="${slot.id}">📷 Adicionar foto da refeição</button>
+      <a href="${photoUrl}" target="_blank" rel="noopener"><img class="plan-photo-img" src="${photoUrl}" alt="Foto da refeição"></a>
+      <button type="button" class="plan-photo-del-btn" data-slot-id="${slot.id}">Remover foto</button>
     </div>`;
+}
+
+// Small icon-only trigger in the slot header's action row — tapping it
+// opens the camera/photo picker directly, no label text, per the
+// explicit ask to keep this out of the way at the bottom of the card.
+function photoHeaderButton(slot, hasPhoto) {
+  if (isLocalMode) return "";
+  const label = hasPhoto ? "Trocar foto da refeição" : "Adicionar foto da refeição";
+  return `
+    <button type="button" class="plan-photo-header-btn" data-slot-id="${slot.id}" title="${label}" aria-label="${label}">
+      📷
+    </button>`;
 }
 
 function cycleDateControl(slot, cycleStartDate, cycleInfo) {
@@ -524,6 +534,7 @@ function slotCard(slot, notesBySlot, cycleStartDate, viewDate, dayEditsByOption,
         <span class="plan-slot-header-actions">
           ${rawActiveOption ? resetButton(rawActiveOption, dayEdits) : ""}
           ${addFoodButton(slot)}
+          ${photoHeaderButton(slot, !!photosBySlot.get(slot.id))}
           ${activeOption ? logAllButton(activeOption, dayEdits.confirmed) : ""}
         </span>
       </div>
@@ -787,7 +798,7 @@ export async function renderPlan(container, date) {
     });
   });
 
-  container.querySelectorAll(".plan-photo-add-btn").forEach((btn) => {
+  container.querySelectorAll(".plan-photo-header-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       pendingPhotoSlotId = btn.dataset.slotId;
       pendingPhotoDate = date;
