@@ -354,6 +354,27 @@ button{font-family:inherit;-webkit-tap-highlight-color:transparent}
 .plan-photo-del-btn{width:auto;margin-top:8px;font-size:12px;padding:5px 12px}
 .plan-photo-add-btn:hover,.plan-photo-del-btn:hover{color:var(--head);border-color:var(--muted)}
 
+/* ── SHOPPING LIST ── */
+.shop-loading{font-size:13px;color:var(--muted2);padding:20px 4px;text-align:center}
+.shop-note{
+  font-size:12px;color:var(--muted2);line-height:1.5;margin-bottom:16px;
+  padding:10px 12px;background:var(--ink2);border-radius:var(--r);
+}
+.shop-category{
+  background:var(--ink2);border:1px solid var(--line);border-radius:8px;
+  padding:14px 16px;margin-bottom:12px;
+}
+.shop-category-title{font-size:13px;font-weight:600;color:var(--head);margin-bottom:10px}
+.shop-item-row{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding:6px 0;border-top:1px solid var(--line);
+}
+.shop-item-row:first-of-type{border-top:none;padding-top:0}
+.shop-item-name{color:var(--body);font-size:13px}
+.shop-item-qty{font-size:11px;color:var(--muted2);font-family:'IBM Plex Mono',monospace;flex:0 0 auto}
+.shop-supplements{opacity:.75}
+.shop-supplements .shop-category-title{font-weight:400;font-style:italic}
+
 /* ── SEARCH ── */
 .add-target{
   display:flex;align-items:center;gap:6px;margin-bottom:10px;
@@ -554,6 +575,7 @@ button{font-family:inherit;-webkit-tap-highlight-color:transparent}
   </div>
   <div class="topbar-row">
     <button class="date-today-btn" id="plan-toggle-btn" hidden>Plano</button>
+    <button class="date-today-btn" id="shopping-toggle-btn" hidden>Lista</button>
     <button class="date-today-btn" id="trends-toggle-btn" hidden>Trends</button>
     <button class="date-today-btn" id="targets-toggle-btn" hidden>Targets</button>
     <button class="theme-toggle" id="theme-toggle">
@@ -653,6 +675,13 @@ button{font-family:inherit;-webkit-tap-highlight-color:transparent}
     </div>
     <div id="plan-summary-line" hidden></div>
     <div id="plan-body"></div>
+  </div>
+
+  <div id="shopping-view" hidden>
+    <div class="plan-back-row">
+      <button class="btn-secondary" id="shopping-back-btn">‹ Hoje</button>
+    </div>
+    <div id="shopping-body"></div>
   </div>
 
 </main>

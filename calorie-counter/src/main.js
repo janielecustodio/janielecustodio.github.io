@@ -19,6 +19,7 @@ import { computeSummary, KCAL_PER_G } from "./summary.js";
 import { MEAL_TYPES, inferMealType } from "./mealTypes.js";
 import { renderTrends } from "./trends.js";
 import { renderPlan, setAddFoodHandler, setEditFoodLogHandler } from "./planView.js";
+import { renderShoppingList } from "./shoppingList.js";
 import { getMealPlan, getNotesForDate } from "./mealPlan.js";
 import { saveWeight, getWeightForDate } from "./bodyLog.js";
 import { getTargets, saveTargets, clearTargets } from "./targets.js";
@@ -151,6 +152,7 @@ onAuthChange((session) => {
   document.getElementById("trends-toggle-btn").hidden = !authed;
   document.getElementById("targets-toggle-btn").hidden = !authed;
   document.getElementById("plan-toggle-btn").hidden = !authed;
+  document.getElementById("shopping-toggle-btn").hidden = !authed;
   if (authed) {
     loadTargets().then(() => {
       refresh();
@@ -223,6 +225,7 @@ let trendsCurrentView = "calories";
 function showTodayView() {
   trendsView.hidden = true;
   planView.hidden = true;
+  shoppingView.hidden = true;
 }
 
 function showTrendsView() {
@@ -279,6 +282,27 @@ function showPlanView() {
 
 document.getElementById("plan-toggle-btn").addEventListener("click", showPlanView);
 document.getElementById("plan-back-btn").addEventListener("click", () => {
+  showTodayView();
+  document.getElementById("app").hidden = false;
+  refresh();
+});
+
+// ── Today / Shopping list view switch ──
+// Same shape as showPlanView — a weekly rollup of the plan's own
+// content, not date-specific, so there's nothing to re-render on date
+// change (unlike Plano).
+const shoppingView = document.getElementById("shopping-view");
+const shoppingBody = document.getElementById("shopping-body");
+
+function showShoppingView() {
+  showTodayView();
+  document.getElementById("app").hidden = true;
+  shoppingView.hidden = false;
+  renderShoppingList(shoppingBody);
+}
+
+document.getElementById("shopping-toggle-btn").addEventListener("click", showShoppingView);
+document.getElementById("shopping-back-btn").addEventListener("click", () => {
   showTodayView();
   document.getElementById("app").hidden = false;
   refresh();
