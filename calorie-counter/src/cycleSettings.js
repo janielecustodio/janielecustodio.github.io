@@ -25,3 +25,20 @@ export async function saveCycleStartDate(dateStr) {
   );
   if (error) throw error;
 }
+
+// Day 1 = cycleStartDate itself, repeating every 28 days from there —
+// phase 1 covers days 1-14 (the PDF's "dia que menstrua" start), phase 2
+// covers days 15-28. Returns null if no start date has been entered yet.
+// Shared by planView.js (which phase's tab to default to) and
+// shoppingList.js (which phase's seed-pair to shop for this week).
+export function cyclePhaseForDate(date, cycleStartDate) {
+  if (!cycleStartDate) return null;
+  const start = new Date(cycleStartDate + "T00:00:00");
+  const target = new Date(date);
+  target.setHours(0, 0, 0, 0);
+  start.setHours(0, 0, 0, 0);
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const diffDays = Math.round((target - start) / msPerDay);
+  const dayOfCycle = (((diffDays % 28) + 28) % 28) + 1;
+  return { dayOfCycle, phase: dayOfCycle <= 14 ? 1 : 2 };
+}
